@@ -78,6 +78,14 @@ builder.Services.AddHttpClient<ICopilotExtractionClient, CopilotExtractionClient
 builder.Services.AddScoped<DocumentExtractionProcessor>();
 builder.Services.AddScoped<ManualInvoiceReprocessor>();
 builder.Services.AddHostedService<InvoiceProcessingWorker>();
+
+// Durable ERP posting outbox. Disabled by default; uses its own NwpTradingSystem connection.
+builder.Services.Configure<SupplierInvoicePostingOptions>(builder.Configuration.GetSection("SupplierInvoicePosting"));
+builder.Services.AddScoped<ISupplierInvoicePostingRepository, SupplierInvoicePostingRepository>();
+builder.Services.AddScoped<ISupplierInvoicePostingEnqueuer, SupplierInvoicePostingEnqueuer>();
+builder.Services.AddScoped<ISupplierInvoiceFileStore, SupplierInvoiceFileStore>();
+builder.Services.AddScoped<SupplierInvoicePostingProcessor>();
+builder.Services.AddHostedService<SupplierInvoicePostingWorker>();
 builder.Services.AddSingleton<SupplierProfileStore>();
 builder.Services.AddSingleton<INwpSupplierDirectory, NwpSupplierDirectory>();
 builder.Services.AddSingleton<GraphBenchmarkClient>();

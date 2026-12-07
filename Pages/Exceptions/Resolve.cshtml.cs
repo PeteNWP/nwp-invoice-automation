@@ -15,10 +15,11 @@ public sealed class ResolveModel : PageModel
     private readonly UserAccessService _userAccess;
     private readonly ManualInvoiceReprocessor _reprocessor;
     private readonly ILogger<ResolveModel> _logger;
+    private readonly ISupplierInvoicePostingEnqueuer _posting;
 
     public ResolveModel(IDocumentStore docs, SupplierProfileStore profiles, INwpSupplierDirectory supplierDirectory,
         IInvoiceExtractionRepository extractions, UserAccessService userAccess,
-        ManualInvoiceReprocessor reprocessor, ILogger<ResolveModel> logger)
+        ManualInvoiceReprocessor reprocessor, ISupplierInvoicePostingEnqueuer posting, ILogger<ResolveModel> logger)
     {
         _docs = docs;
         _profiles = profiles;
@@ -26,6 +27,7 @@ public sealed class ResolveModel : PageModel
         _extractions = extractions;
         _userAccess = userAccess;
         _reprocessor = reprocessor;
+        _posting = posting;
         _logger = logger;
     }
 
@@ -137,6 +139,8 @@ public sealed class ResolveModel : PageModel
 
         _profiles.TeachFromResolution(resolution, Document);
         var updated = await _docs.ResolveExceptionAsync(id, resolution, cancellationToken);
+        // Corrected-but-unapproved saves do not post. Approval is queued only after local resolution succeeds.
+        if (approve) await _posting.EnqueueIfEnabledAsync(id, cancellationToken);
         return RedirectToPage("/Exceptions/Resolve", new { id, saved = true, reviewed = approve, updated });
     }
 

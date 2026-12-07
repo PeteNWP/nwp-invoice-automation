@@ -43,10 +43,18 @@
   },
   "ConnectionStrings": {
     "InvoiceAutomation": "Server=YOUR_SQL_SERVER;Database=NWPInvoiceDev;User ID=YOUR_SQL_LOGIN;Password=YOUR_SQL_PASSWORD;Encrypt=True;TrustServerCertificate=False;",
-    "NwpMaster": "Server=YOUR_SQL_SERVER;Database=NWPDev;User ID=YOUR_READ_ONLY_SQL_LOGIN;Password=YOUR_SQL_PASSWORD;Encrypt=True;TrustServerCertificate=False;"
+    "NwpMaster": "Server=YOUR_SQL_SERVER;Database=NWPDev;User ID=YOUR_READ_ONLY_SQL_LOGIN;Password=YOUR_SQL_PASSWORD;Encrypt=True;TrustServerCertificate=False;",
+    "NwpTradingSystem": "Server=YOUR_SQL_SERVER;Database=NWPDev;User ID=YOUR_ERP_POSTING_SQL_LOGIN;Password=YOUR_SQL_PASSWORD;Encrypt=True;TrustServerCertificate=False;"
   },
   "InvoiceExtractionApi": {
     "ApiKey": "GENERATE_A_LONG_RANDOM_SECRET"
+  },
+  "SupplierInvoicePosting": {
+    "Enabled": false,
+    "DocumentTypeOid": "A8F105B4-EB61-4037-BF45-095B399AB23E",
+    "DocumentTypeCode": "SINV",
+    "PollSeconds": 60,
+    "MaxAttempts": 10
   },
   "CopilotExtraction": {
     "Enabled": false,

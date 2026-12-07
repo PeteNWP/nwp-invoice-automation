@@ -11,17 +11,20 @@ public sealed class IndexModel : PageModel
     private readonly INwpSupplierDirectory _supplierDirectory;
     private readonly IInvoiceExtractionRepository _extractions;
     private readonly UserAccessService _userAccess;
+    private readonly ISupplierInvoicePostingEnqueuer _posting;
 
     public IndexModel(
         IDocumentStore docs,
         INwpSupplierDirectory supplierDirectory,
         IInvoiceExtractionRepository extractions,
-        UserAccessService userAccess)
+        UserAccessService userAccess,
+        ISupplierInvoicePostingEnqueuer posting)
     {
         _docs = docs;
         _supplierDirectory = supplierDirectory;
         _extractions = extractions;
         _userAccess = userAccess;
+        _posting = posting;
     }
 
     public IReadOnlyList<CapturedDocument> Documents { get; private set; } = [];
@@ -115,6 +118,8 @@ public sealed class IndexModel : PageModel
             ResolutionNote = document.ReviewerNote
         }, cancellationToken);
 
+        // Enqueue only after both the approved review and local resolution have succeeded.
+        await _posting.EnqueueIfEnabledAsync(id, cancellationToken);
         SuccessMessage = $"{document.Subject} was marked Reviewed.";
         return RedirectToPage();
     }

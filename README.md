@@ -144,3 +144,22 @@ Apply `sql/005_extraction_review.sql` after migration 004. It adds review status
 timestamp, note and optimistic revision fields to `dbo.InvoiceExtraction`. Approved rows
 are protected from extraction-worker reprocessing; the observed supplier text remains on
 the extraction while the authoritative NWP supplier identity remains on `CapturedDocument`.
+
+## Approved supplier invoice posting (ERP outbox)
+
+Apply `sql/007_supplier_invoice_posting.sql` to the local `NWPInvoiceDev` database after
+migration 006. It creates a visible, retryable outbox with one durable `TargetOID` per
+captured document. Both full Review approval and Invoice Queue quick approval enqueue only
+after the local review and resolution writes succeed. Repeated enqueue attempts return the
+same target and cannot create a second ERP row.
+
+The worker is disabled by default. Configure `SupplierInvoicePosting:Enabled`,
+`DocumentTypeOid` (Supplier Invoice), `DocumentTypeCode` (`SINV`) and the separate
+`ConnectionStrings:NwpTradingSystem` connection. The worker validates the document type and
+currency against `NWPDev`, reads `ERPDocsPath_Supplier` from `dbo._InternalSettings`, copies
+the Graph source PDF through a verified temporary file and atomic no-overwrite rename, then
+inserts `NWPDev.dbo.SupplierInvoicesReceived`. `InvoiceDate` is sent as `yyyy-MM-dd` because
+the current live target column is `nvarchar(20)`. Matching files/rows are safe retry
+recovery; differing existing files fail visibly and remain in the outbox. Do not enable the
+worker until migration 007, ERP SQL permissions and document-share write permissions are in
+place.
