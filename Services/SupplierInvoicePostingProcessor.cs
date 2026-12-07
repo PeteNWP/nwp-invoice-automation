@@ -66,15 +66,16 @@ public sealed class SupplierInvoicePostingProcessor
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    internal const string ValidationSql = """
+        SELECT
+          (SELECT TOP (1) [Value] FROM NWPDev.dbo._InternalSettings WHERE [Attribute]='ERPDocsPath_Supplier'),
+          (SELECT TOP (1) Code FROM NWPDev.dbo.PL_DocumentTypes WHERE OID=@DocumentTypeOID AND TypeSupplier=1),
+          (SELECT TOP (1) O_I_D FROM NWPDev.dbo.PL_Currencies WHERE O_I_D=@Currency);
+        """;
+
     private async Task<string> ValidateAndGetRootAsync(SqlConnection connection, string currency, CancellationToken cancellationToken)
     {
-        const string sql = """
-            SELECT
-              (SELECT TOP (1) [Value] FROM NWPDev.dbo._InternalSettings WHERE [Attribute]='ERPDocsPath_Supplier'),
-              (SELECT TOP (1) Code FROM NWPDev.dbo.PL_DocumentTypes WHERE O_I_D=@DocumentTypeOID AND TypeSupplier=1),
-              (SELECT TOP (1) O_I_D FROM NWPDev.dbo.PL_Currencies WHERE O_I_D=@Currency);
-            """;
-        await using var command = new SqlCommand(sql,connection);
+        await using var command = new SqlCommand(ValidationSql,connection);
         command.Parameters.Add("@DocumentTypeOID",SqlDbType.UniqueIdentifier).Value=_options.DocumentTypeOid;
         Add(command,"@Currency",SqlDbType.Char,3,currency);
         await using var reader=await command.ExecuteReaderAsync(cancellationToken); await reader.ReadAsync(cancellationToken);

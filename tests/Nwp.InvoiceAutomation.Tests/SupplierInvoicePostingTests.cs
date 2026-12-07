@@ -61,6 +61,14 @@ public sealed class SupplierInvoicePostingTests
     }
 
     [Fact]
+    public void ValidationQuery_UsesVerifiedLiveErpColumnNames()
+    {
+        Assert.Contains("PL_DocumentTypes WHERE OID=@DocumentTypeOID",SupplierInvoicePostingProcessor.ValidationSql);
+        Assert.DoesNotContain("PL_DocumentTypes WHERE O_I_D=@DocumentTypeOID",SupplierInvoicePostingProcessor.ValidationSql);
+        Assert.Contains("PL_Currencies WHERE O_I_D=@Currency",SupplierInvoicePostingProcessor.ValidationSql);
+    }
+
+    [Fact]
     public async Task DisabledPosting_DoesNotEnqueue()
     {
         var repository=new FakeRepository();
