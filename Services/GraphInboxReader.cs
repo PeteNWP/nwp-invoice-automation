@@ -265,7 +265,7 @@ public sealed class GraphInboxReader
             var keys = documents
                 .Where(d => !string.IsNullOrWhiteSpace(d.GraphDriveId) && !string.IsNullOrWhiteSpace(d.GraphItemId))
                 .Select(d => (d.GraphDriveId!, d.GraphItemId!));
-            var extractions = await _extractions.GetBatchAsync(keys, cancellationToken);
+            var extractions = await _extractions.GetBatchAsync(keys, ExtractionReadMode.HeadersOnly, cancellationToken);
             foreach (var document in documents)
             {
                 if (document.GraphDriveId is null || document.GraphItemId is null ||

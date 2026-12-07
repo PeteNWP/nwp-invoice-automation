@@ -119,7 +119,9 @@ public sealed class DocumentExtractionProcessorTests
         }
 
         public Task<IReadOnlyDictionary<(string DriveId, string DriveItemId), InvoiceExtraction>> GetBatchAsync(
-            IEnumerable<(string DriveId, string DriveItemId)> keys, CancellationToken cancellationToken)
+            IEnumerable<(string DriveId, string DriveItemId)> keys,
+            ExtractionReadMode mode,
+            CancellationToken cancellationToken)
         {
             var map = new Dictionary<(string, string), InvoiceExtraction>();
             if (approved is { } key)

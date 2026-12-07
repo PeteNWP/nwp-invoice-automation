@@ -42,7 +42,7 @@ public sealed class SqlCapturedDocumentStore : IDocumentStore
         try
         {
             var documents = await _repository.GetAllAsync(cancellationToken);
-            await AttachExtractionsAsync(documents, cancellationToken);
+            await AttachExtractionsAsync(documents, ExtractionReadMode.HeadersOnly, cancellationToken);
             Source = $"SharePoint: {_configuration["SharePointInbox:LibraryName"] ?? "Invoice Automation"}/{_configuration["SharePointInbox:FolderPath"]?.Trim('/') ?? "Incoming"} (synced to SQL)";
             return documents;
         }
@@ -72,7 +72,7 @@ public sealed class SqlCapturedDocumentStore : IDocumentStore
         }
 
         var document = await _repository.GetAsync(id, cancellationToken);
-        if (document is not null) await AttachExtractionsAsync([document], cancellationToken);
+        if (document is not null) await AttachExtractionsAsync([document], ExtractionReadMode.Full, cancellationToken);
         return document;
     }
 
@@ -92,11 +92,14 @@ public sealed class SqlCapturedDocumentStore : IDocumentStore
         return await _repository.ResolveExceptionAsync(id, resolution, cancellationToken);
     }
 
-    private async Task AttachExtractionsAsync(IReadOnlyList<CapturedDocument> documents, CancellationToken cancellationToken)
+    private async Task AttachExtractionsAsync(
+        IReadOnlyList<CapturedDocument> documents,
+        ExtractionReadMode mode,
+        CancellationToken cancellationToken)
     {
         var keys = documents.Where(d => d.GraphDriveId is not null && d.GraphItemId is not null)
             .Select(d => (d.GraphDriveId!, d.GraphItemId!));
-        var extractions = await _extractions.GetBatchAsync(keys, cancellationToken);
+        var extractions = await _extractions.GetBatchAsync(keys, mode, cancellationToken);
         foreach (var document in documents)
         {
             if (document.GraphDriveId is null || document.GraphItemId is null ||

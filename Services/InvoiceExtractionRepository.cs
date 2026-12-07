@@ -8,8 +8,16 @@ public interface IInvoiceExtractionRepository
 {
     Task<InvoiceExtractionResult> UpsertAsync(InvoiceExtractionRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyDictionary<(string DriveId, string DriveItemId), InvoiceExtraction>> GetBatchAsync(
-        IEnumerable<(string DriveId, string DriveItemId)> keys, CancellationToken cancellationToken);
+        IEnumerable<(string DriveId, string DriveItemId)> keys,
+        ExtractionReadMode mode,
+        CancellationToken cancellationToken);
     Task SaveReviewAsync(InvoiceExtractionReview review, CancellationToken cancellationToken);
+}
+
+public enum ExtractionReadMode
+{
+    HeadersOnly,
+    Full
 }
 
 public sealed class InvoiceExtractionRepository : IInvoiceExtractionRepository
@@ -127,27 +135,64 @@ public sealed class InvoiceExtractionRepository : IInvoiceExtractionRepository
         catch { await transaction.RollbackAsync(CancellationToken.None); throw; }
     }
 
-    public async Task<IReadOnlyDictionary<(string DriveId, string DriveItemId), InvoiceExtraction>> GetBatchAsync(IEnumerable<(string DriveId, string DriveItemId)> keys, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<(string DriveId, string DriveItemId), InvoiceExtraction>> GetBatchAsync(
+        IEnumerable<(string DriveId, string DriveItemId)> keys,
+        ExtractionReadMode mode,
+        CancellationToken cancellationToken)
     {
-        var distinct = keys.Distinct().Take(500).ToList();
+        var distinct = keys.Distinct().ToList();
         if (distinct.Count == 0) return new Dictionary<(string, string), InvoiceExtraction>();
         await using var connection = CreateConnection();
         await connection.OpenAsync(cancellationToken);
-        var predicates = new List<string>();
-        await using var command = connection.CreateCommand();
-        for (var i = 0; i < distinct.Count; i++)
+        var result = new Dictionary<(string, string), InvoiceExtraction>();
+        foreach (var batch in distinct.Chunk(500))
         {
-            predicates.Add($"(e.DriveId=@d{i} AND e.DriveItemId=@i{i})");
-            Add(command, $"@d{i}", SqlDbType.NVarChar, 200, distinct[i].DriveId);
-            Add(command, $"@i{i}", SqlDbType.NVarChar, 200, distinct[i].DriveItemId);
+            await using var command = BuildBatchReadCommand(connection, batch, mode);
+            await ReadBatchAsync(command, mode, result, cancellationToken);
         }
+        return result;
+    }
+
+    internal static SqlCommand BuildBatchReadCommand(
+        SqlConnection connection,
+        IReadOnlyList<(string DriveId, string DriveItemId)> keys,
+        ExtractionReadMode mode)
+    {
+        if (keys.Count is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(keys));
+        var command = connection.CreateCommand();
+        var values = new List<string>(keys.Count);
+        for (var i = 0; i < keys.Count; i++)
+        {
+            values.Add($"(@d{i},@i{i})");
+            Add(command, $"@d{i}", SqlDbType.NVarChar, 200, keys[i].DriveId);
+            Add(command, $"@i{i}", SqlDbType.NVarChar, 200, keys[i].DriveItemId);
+        }
+
+        var details = mode == ExtractionReadMode.Full
+            ? ",e.RawResponse,l.LineNumber,l.Sku,l.Description,l.Quantity,l.UnitPrice,l.LineTotal"
+            : "";
+        var lineJoin = mode == ExtractionReadMode.Full
+            ? "LEFT JOIN dbo.InvoiceExtractionLine l ON l.InvoiceExtractionId=e.Id"
+            : "";
+        var orderBy = mode == ExtractionReadMode.Full ? ",l.LineNumber" : "";
         command.CommandText = $"""
             SELECT e.Id,e.DriveId,e.DriveItemId,e.SiteId,e.SupplierName,e.InvoiceNumber,e.InvoiceDate,e.Reference,e.Currency,e.Total,e.Confidence,e.Model,e.ExtractedAt,
-                   e.ReviewStatus,e.ReviewedAt,e.ReviewedBy,e.ReviewNote,e.ReviewRevision,e.RawResponse,
-                   l.LineNumber,l.Sku,l.Description,l.Quantity,l.UnitPrice,l.LineTotal
-            FROM dbo.InvoiceExtraction e LEFT JOIN dbo.InvoiceExtractionLine l ON l.InvoiceExtractionId=e.Id
-            WHERE {string.Join(" OR ", predicates)} ORDER BY e.Id,l.LineNumber
+                   e.ReviewStatus,e.ReviewedAt,e.ReviewedBy,e.ReviewNote,e.ReviewRevision{details}
+            FROM dbo.InvoiceExtraction e
+            INNER JOIN (VALUES {string.Join(',', values)}) requested(DriveId,DriveItemId)
+                ON requested.DriveId=e.DriveId AND requested.DriveItemId=e.DriveItemId
+            {lineJoin}
+            ORDER BY e.Id{orderBy}
             """;
+        return command;
+    }
+
+    private static async Task ReadBatchAsync(
+        SqlCommand command,
+        ExtractionReadMode mode,
+        IDictionary<(string DriveId, string DriveItemId), InvoiceExtraction> result,
+        CancellationToken cancellationToken)
+    {
         var builders = new Dictionary<long, (InvoiceExtraction Header, List<InvoiceExtractionLine> Lines)>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -155,12 +200,16 @@ public sealed class InvoiceExtractionRepository : IInvoiceExtractionRepository
             var id = reader.GetInt64(0);
             if (!builders.TryGetValue(id, out var entry))
             {
-                entry = (new InvoiceExtraction { Id=id, DriveId=reader.GetString(1), DriveItemId=reader.GetString(2), SiteId=NullableString(reader,3), SupplierName=NullableString(reader,4), InvoiceNumber=NullableString(reader,5), InvoiceDate=reader.IsDBNull(6)?null:DateOnly.FromDateTime(reader.GetDateTime(6)), Reference=NullableString(reader,7), Currency=NullableString(reader,8), Total=NullableDecimal(reader,9), Confidence=NullableDecimal(reader,10), Model=NullableString(reader,11), ExtractedAt=reader.GetDateTimeOffset(12), ReviewStatus=(ExtractionReviewStatus)reader.GetByte(13), ReviewedAt=reader.IsDBNull(14)?null:reader.GetDateTimeOffset(14), ReviewedBy=NullableString(reader,15), ReviewNote=NullableString(reader,16), ReviewRevision=reader.GetInt64(17), RawResponse=NullableString(reader,18) }, []);
+                entry = (new InvoiceExtraction { Id=id, DriveId=reader.GetString(1), DriveItemId=reader.GetString(2), SiteId=NullableString(reader,3), SupplierName=NullableString(reader,4), InvoiceNumber=NullableString(reader,5), InvoiceDate=reader.IsDBNull(6)?null:DateOnly.FromDateTime(reader.GetDateTime(6)), Reference=NullableString(reader,7), Currency=NullableString(reader,8), Total=NullableDecimal(reader,9), Confidence=NullableDecimal(reader,10), Model=NullableString(reader,11), ExtractedAt=reader.GetDateTimeOffset(12), ReviewStatus=(ExtractionReviewStatus)reader.GetByte(13), ReviewedAt=reader.IsDBNull(14)?null:reader.GetDateTimeOffset(14), ReviewedBy=NullableString(reader,15), ReviewNote=NullableString(reader,16), ReviewRevision=reader.GetInt64(17), RawResponse=mode == ExtractionReadMode.Full ? NullableString(reader,18) : null }, []);
                 builders[id] = entry;
             }
-            if (!reader.IsDBNull(19)) entry.Lines.Add(new InvoiceExtractionLine { LineNumber=reader.GetInt32(19), Sku=NullableString(reader,20), Description=reader.GetString(21), Quantity=NullableDecimal(reader,22), UnitPrice=NullableDecimal(reader,23), LineTotal=NullableDecimal(reader,24) });
+            if (mode == ExtractionReadMode.Full && !reader.IsDBNull(19)) entry.Lines.Add(new InvoiceExtractionLine { LineNumber=reader.GetInt32(19), Sku=NullableString(reader,20), Description=reader.GetString(21), Quantity=NullableDecimal(reader,22), UnitPrice=NullableDecimal(reader,23), LineTotal=NullableDecimal(reader,24) });
         }
-        return builders.Values.Select(x => new InvoiceExtraction { Id=x.Header.Id, DriveId=x.Header.DriveId, DriveItemId=x.Header.DriveItemId, SiteId=x.Header.SiteId, SupplierName=x.Header.SupplierName, InvoiceNumber=x.Header.InvoiceNumber, InvoiceDate=x.Header.InvoiceDate, Reference=x.Header.Reference, Currency=x.Header.Currency, Total=x.Header.Total, Confidence=x.Header.Confidence, Model=x.Header.Model, ExtractedAt=x.Header.ExtractedAt, ReviewStatus=x.Header.ReviewStatus, ReviewedAt=x.Header.ReviewedAt, ReviewedBy=x.Header.ReviewedBy, ReviewNote=x.Header.ReviewNote, ReviewRevision=x.Header.ReviewRevision, RawResponse=x.Header.RawResponse, Lines=x.Lines }).ToDictionary(x => (x.DriveId, x.DriveItemId));
+        foreach (var entry in builders.Values)
+        {
+            var header = entry.Header;
+            result[(header.DriveId, header.DriveItemId)] = new InvoiceExtraction { Id=header.Id, DriveId=header.DriveId, DriveItemId=header.DriveItemId, SiteId=header.SiteId, SupplierName=header.SupplierName, InvoiceNumber=header.InvoiceNumber, InvoiceDate=header.InvoiceDate, Reference=header.Reference, Currency=header.Currency, Total=header.Total, Confidence=header.Confidence, Model=header.Model, ExtractedAt=header.ExtractedAt, ReviewStatus=header.ReviewStatus, ReviewedAt=header.ReviewedAt, ReviewedBy=header.ReviewedBy, ReviewNote=header.ReviewNote, ReviewRevision=header.ReviewRevision, RawResponse=header.RawResponse, Lines=entry.Lines };
+        }
     }
 
     public async Task SaveReviewAsync(InvoiceExtractionReview review, CancellationToken cancellationToken)

@@ -212,7 +212,9 @@ public sealed class GraphInboxReaderDeltaTests
             throw new NotSupportedException("Not exercised by delta-sync tests.");
 
         public Task<IReadOnlyDictionary<(string DriveId, string DriveItemId), InvoiceExtraction>> GetBatchAsync(
-            IEnumerable<(string DriveId, string DriveItemId)> keys, CancellationToken cancellationToken) =>
+            IEnumerable<(string DriveId, string DriveItemId)> keys,
+            ExtractionReadMode mode,
+            CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<(string DriveId, string DriveItemId), InvoiceExtraction>>(
                 new Dictionary<(string DriveId, string DriveItemId), InvoiceExtraction>());
 

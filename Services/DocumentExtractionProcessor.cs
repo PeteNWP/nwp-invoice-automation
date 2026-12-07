@@ -83,7 +83,10 @@ public sealed class DocumentExtractionProcessor
 
     private async Task<bool> IsApprovedAsync(ProcessingCandidate candidate, CancellationToken cancellationToken)
     {
-        var matches = await _extractions.GetBatchAsync([(candidate.DriveId, candidate.GraphItemId)], cancellationToken);
+        var matches = await _extractions.GetBatchAsync(
+            [(candidate.DriveId, candidate.GraphItemId)],
+            ExtractionReadMode.HeadersOnly,
+            cancellationToken);
         return matches.TryGetValue((candidate.DriveId, candidate.GraphItemId), out var extraction)
                && extraction.ReviewStatus == ExtractionReviewStatus.Approved;
     }
