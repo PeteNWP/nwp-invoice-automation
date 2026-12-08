@@ -29,9 +29,9 @@ public sealed class SupplierInvoicePostingProcessor
 
         await using var connection = new SqlConnection(_erpConnectionString);
         await connection.OpenAsync(cancellationToken);
-        var root = await ValidateAndGetRootAsync(connection, currency, cancellationToken);
+        var validation = await ValidateAndGetRootAsync(connection, currency, cancellationToken);
         var fileName = SupplierInvoiceFileName.Create(item.InvoiceNumber, item.OriginalFileName, item.CapturedDocumentId);
-        var destination = Path.Combine(root, item.SupplierOid.Trim(), _options.DocumentTypeCode, fileName);
+        var destination = Path.Combine(validation.Root, item.SupplierOid.Trim(), _options.DocumentTypeCode, fileName);
 
         using (var content = await _graph.DownloadDriveItemAsync(item.SiteId,item.DriveId,item.ItemId,item.OriginalFileName,"application/pdf",cancellationToken))
             await _files.StoreAsync(content.Stream, destination, cancellationToken);
@@ -61,7 +61,7 @@ public sealed class SupplierInvoicePostingProcessor
         Add(command,"@InvoiceReference",SqlDbType.VarChar,50,item.Reference);
         // Live target column is nvarchar(20), deliberately use an invariant yyyy-MM-dd string.
         Add(command,"@InvoiceDate",SqlDbType.NVarChar,20,FormatInvoiceDate(item.InvoiceDate));
-        Add(command,"@Currency",SqlDbType.Char,3,currency);
+        Add(command,"@Currency",SqlDbType.Char,3,validation.CurrencyOid);
         var total=command.Parameters.Add("@Total",SqlDbType.Money); total.Value=item.Total ?? (object)DBNull.Value;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -70,10 +70,10 @@ public sealed class SupplierInvoicePostingProcessor
         SELECT
           (SELECT TOP (1) [Value] FROM NWPDev.dbo._InternalSettings WHERE [Attribute]='ERPDocsPath_Supplier'),
           (SELECT TOP (1) Code FROM NWPDev.dbo.PL_DocumentTypes WHERE OID=@DocumentTypeOID AND TypeSupplier=1),
-          (SELECT TOP (1) O_I_D FROM NWPDev.dbo.PL_Currencies WHERE O_I_D=@Currency);
+          (SELECT TOP (1) O_I_D FROM NWPDev.dbo.PL_Currencies WHERE Code=@Currency AND Active=-1);
         """;
 
-    private async Task<string> ValidateAndGetRootAsync(SqlConnection connection, string currency, CancellationToken cancellationToken)
+    private async Task<(string Root, string CurrencyOid)> ValidateAndGetRootAsync(SqlConnection connection, string currency, CancellationToken cancellationToken)
     {
         await using var command = new SqlCommand(ValidationSql,connection);
         command.Parameters.Add("@DocumentTypeOID",SqlDbType.UniqueIdentifier).Value=_options.DocumentTypeOid;
@@ -82,8 +82,8 @@ public sealed class SupplierInvoicePostingProcessor
         var root=reader.IsDBNull(0)?null:reader.GetString(0); var code=reader.IsDBNull(1)?null:reader.GetString(1); var foundCurrency=reader.IsDBNull(2)?null:reader.GetString(2);
         if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("NWPDev setting ERPDocsPath_Supplier is missing.");
         if (!string.Equals(code,"SINV",StringComparison.Ordinal)) throw new InvalidOperationException("Configured document type is not the active Supplier Invoice type SINV.");
-        if (!string.Equals(foundCurrency,currency,StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException($"Currency {currency} does not exist in NWPDev.dbo.PL_Currencies.");
-        return root.Trim();
+        if (string.IsNullOrWhiteSpace(foundCurrency)) throw new InvalidOperationException($"Active currency code {currency} does not exist in NWPDev.dbo.PL_Currencies.");
+        return (root.Trim(), foundCurrency.Trim());
     }
 
     public static string? FormatInvoiceDate(DateOnly? value) => value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
