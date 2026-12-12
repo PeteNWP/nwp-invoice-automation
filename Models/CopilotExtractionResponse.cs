@@ -170,13 +170,20 @@ public static class CopilotExtractionResponse
 
     private static DateOnly? Date(JsonElement e, params string[] names)
     {
+        // Invoice documents are handled in the UK. Parse slash-separated dates explicitly as
+        // day/month/year before accepting invariant ISO output; never let an ambient US culture
+        // silently transpose an ambiguous value such as 08/12/2026.
+        string[] ukFormats = ["d/M/yyyy", "dd/MM/yyyy", "d-M-yyyy", "dd-MM-yyyy"];
+        string[] isoFormats = ["yyyy-MM-dd", "yyyy/M/d"];
+
         foreach (var name in names)
         {
             var s = Str(e, name);
             if (s is null) continue;
-            if (DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return d;
-            if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dt))
-                return DateOnly.FromDateTime(dt);
+            if (DateOnly.TryParseExact(s, ukFormats, CultureInfo.GetCultureInfo("en-GB"), DateTimeStyles.None, out var ukDate))
+                return ukDate;
+            if (DateOnly.TryParseExact(s, isoFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var isoDate))
+                return isoDate;
         }
         return null;
     }

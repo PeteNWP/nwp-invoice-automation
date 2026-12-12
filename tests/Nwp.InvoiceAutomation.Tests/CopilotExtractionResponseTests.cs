@@ -63,6 +63,19 @@ public sealed class CopilotExtractionResponseTests
         Assert.Equal(970m + 1350m + 1600m, e.Lines.Where(l => l.LineTotal.HasValue).Sum(l => l.LineTotal));
     }
 
+    [Theory]
+    [InlineData("08/12/2026", 2026, 12, 8)]
+    [InlineData("8/12/2026", 2026, 12, 8)]
+    [InlineData("2026-12-08", 2026, 12, 8)]
+    public void Parses_UK_and_ISO_invoice_dates_without_transposing_day_and_month(string value, int year, int month, int day)
+    {
+        var json = $$"""{ "invoiceNumber": "X1", "invoiceDate": "{{value}}" }""";
+        var parsed = CopilotExtractionResponse.TryParse(json, "d", "i", null, Model);
+
+        Assert.NotNull(parsed);
+        Assert.Equal(new DateOnly(year, month, day), parsed!.Extraction.InvoiceDate);
+    }
+
     [Fact]
     public void Blank_line_description_is_replaced_with_placeholder()
     {
