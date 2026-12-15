@@ -54,10 +54,11 @@ public sealed class SupplierInvoicePostingTests
     }
 
     [Fact]
-    public void LiveNvarcharInvoiceDateMapping_IsIsoDate()
+    public void LiveInvoiceDateMapping_IsTypedDateTimeAtMidnight()
     {
-        Assert.Equal("2026-12-07",SupplierInvoicePostingProcessor.FormatInvoiceDate(new DateOnly(2026,12,7)));
-        Assert.Null(SupplierInvoicePostingProcessor.FormatInvoiceDate(null));
+        var result=SupplierInvoicePostingProcessor.ToSqlInvoiceDateTime(new DateOnly(2026,12,7));
+        Assert.Equal(new DateTime(2026,12,7,0,0,0),result);
+        Assert.Null(SupplierInvoicePostingProcessor.ToSqlInvoiceDateTime(null));
     }
 
     [Fact]

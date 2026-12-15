@@ -59,8 +59,9 @@ public sealed class SupplierInvoicePostingProcessor
         command.Parameters.Add("@ReceivedDate",SqlDbType.DateTime).Value=item.ReceivedAt.UtcDateTime;
         Add(command,"@InvoiceNo",SqlDbType.VarChar,50,item.InvoiceNumber);
         Add(command,"@InvoiceReference",SqlDbType.VarChar,50,item.Reference);
-        // Live target column is nvarchar(20), deliberately use an invariant yyyy-MM-dd string.
-        Add(command,"@InvoiceDate",SqlDbType.NVarChar,20,FormatInvoiceDate(item.InvoiceDate));
+        // The live ERP column is datetime. Send a typed midnight DateTime rather than date text.
+        var invoiceDate=command.Parameters.Add("@InvoiceDate",SqlDbType.DateTime);
+        invoiceDate.Value=ToSqlInvoiceDateTime(item.InvoiceDate) ?? (object)DBNull.Value;
         Add(command,"@Currency",SqlDbType.Char,3,validation.CurrencyOid);
         var total=command.Parameters.Add("@Total",SqlDbType.Money); total.Value=item.Total ?? (object)DBNull.Value;
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -86,7 +87,7 @@ public sealed class SupplierInvoicePostingProcessor
         return (root.Trim(), foundCurrency.Trim());
     }
 
-    public static string? FormatInvoiceDate(DateOnly? value) => value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    internal static DateTime? ToSqlInvoiceDateTime(DateOnly? value) => value?.ToDateTime(TimeOnly.MinValue);
 
     private static void Add(SqlCommand command,string name,SqlDbType type,int size,object? value)
     { var parameter=command.Parameters.Add(name,type,size); parameter.Value=string.IsNullOrWhiteSpace(value?.ToString())?DBNull.Value:value; }
